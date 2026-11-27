@@ -1,7 +1,7 @@
 {
   "version": 1,
   "initializedAt": "2026-11-27T23:35:11.435Z",
-  "lastRunAt": "2026-11-27T23:35:11.435Z",
+  "lastRunAt": "2026-11-27T23:57:07.227Z",
   "nrl": {
     "seeded": true,
     "seenIds": [
@@ -11,7 +11,27 @@
     "remindedOpenIds": []
   },
   "rss": {
-    "seededFeedIds": [],
-    "seenIds": []
+    "seededFeedIds": [
+      "rss-00d13740fb",
+      "rss-66cdaf5823",
+      "rss-a3998a07e3"
+    ],
+    "seenIds": [
+      "rss-00d13740fb:292c36bd5474f9ff",
+      "rss-66cdaf5823:6cb3230ec6340efc",
+      "rss-a3998a07e3:0f922ccbe70e6efe",
+      "rss-00d13740fb:f65ebfa5a4086a5d",
+      "rss-00d13740fb:8ca471f917dbe1d1",
+      "rss-00d13740fb:8e7fa84f6b03aaa9",
+      "rss-00d13740fb:f463479389abd89c",
+      "rss-66cdaf5823:37aa3e0f94f836b8",
+      "rss-66cdaf5823:b90704b0f57e49f5",
+      "rss-66cdaf5823:c19b846e2ef40a9f",
+      "rss-66cdaf5823:ba280a193d557985",
+      "rss-a3998a07e3:235071f4a5f159ea",
+      "rss-a3998a07e3:b695c194d1c1bbb6",
+      "rss-a3998a07e3:f798389725c55dad",
+      "rss-a3998a07e3:7722f401a585baa3"
+    ]
   }
 }
