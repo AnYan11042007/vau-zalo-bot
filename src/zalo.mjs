@@ -86,17 +86,22 @@ export async function sendZaloMessage({
   token,
   chatId,
   text,
+  textStyles,
   apiBase,
   fetchImpl = fetch,
 }) {
   const cleanText = truncateMessage(text);
+  const body = {
+    chat_id: String(chatId),
+    text: cleanText,
+  };
+  if (Array.isArray(textStyles) && textStyles.length > 0) {
+    body.text_styles = textStyles;
+  }
   return callZaloApi({
     token,
     method: "sendMessage",
-    body: {
-      chat_id: String(chatId),
-      text: cleanText,
-    },
+    body,
     apiBase,
     fetchImpl,
   });

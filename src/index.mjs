@@ -52,7 +52,12 @@ async function deliverMessages(notifications, { dryRun, token, chatIds }) {
     let anySuccess = false;
     for (const chatId of chatIds) {
       try {
-        await sendZaloMessage({ token, chatId, text: item.text });
+        await sendZaloMessage({
+          token,
+          chatId,
+          text: item.text,
+          textStyles: item.textStyles,
+        });
         anySuccess = true;
         console.log(`[Zalo] Đã gửi (${item.type}:${item.id}) tới chat ${maskChatId(chatId)}`);
       } catch (err) {
@@ -105,6 +110,7 @@ export async function runBot({ dryRun = false, nowMs = Date.now() } = {}) {
       const isFirstNrlRun = !state.nrl.seeded;
       const notifyExistingOnFirstRun = config.nrl.notifyExistingOnFirstRun !== false;
       const remindMins = Number(config.nrl.remindBeforeOpenMinutes ?? 30);
+      const nrlPingAll = config.nrl.pingAll !== false;
 
       for (const ev of events) {
         const isNew = !seenSet.has(ev.id);
@@ -113,10 +119,12 @@ export async function runBot({ dryRun = false, nowMs = Date.now() } = {}) {
           if (isFirstNrlRun && !notifyExistingOnFirstRun) {
             pendingMarkNrlSeen.push(ev.id);
           } else {
+            const msg = formatNrlEventMessage(ev, { mode: "new", timezone, pingAll: nrlPingAll });
             queue.push({
               type: "nrl_new",
               id: ev.id,
-              text: formatNrlEventMessage(ev, { mode: "new", timezone }),
+              text: msg.text,
+              textStyles: msg.textStyles,
               onDelivered: () => {
                 state.nrl.seenIds.push(ev.id);
                 if (shouldRemindBeforeOpen(ev, nowMs, remindMins)) {
@@ -129,10 +137,12 @@ export async function runBot({ dryRun = false, nowMs = Date.now() } = {}) {
           !remindedSet.has(ev.id) &&
           shouldRemindBeforeOpen(ev, nowMs, remindMins)
         ) {
+          const msg = formatNrlEventMessage(ev, { mode: "remind_open", timezone, pingAll: nrlPingAll });
           queue.push({
             type: "nrl_remind_open",
             id: ev.id,
-            text: formatNrlEventMessage(ev, { mode: "remind_open", timezone }),
+            text: msg.text,
+            textStyles: msg.textStyles,
             onDelivered: () => {
               state.nrl.remindedOpenIds.push(ev.id);
             },
@@ -159,8 +169,16 @@ export async function runBot({ dryRun = false, nowMs = Date.now() } = {}) {
 
     const seenRss = new Set(state.rss.seenIds);
     const seededFeeds = new Set(state.rss.seededFeedIds);
-    const priorityKeywords = config.rss.priorityKeywords || [];
-    const initialSendLimit = Number(config.rss.initialItemsToSendOnFirstRun ?? 2);
+    const pingKeywords =
+      config.rss.pingKeywords ||
+      config.rss.priorityKeywords || [
+        "NRL",
+        "ĐRL",
+        "DRL",
+        "ngày rèn luyện",
+        "điểm rèn luyện",
+      ];
+    const initialSendLimit = Number(config.rss.initialItemsToSendOnFirstRun ?? 1);
 
     for (const feed of feeds) {
       sourcesAttempted++;
@@ -199,18 +217,20 @@ export async function runBot({ dryRun = false, nowMs = Date.now() } = {}) {
 
         // Send oldest-first among new items so the newest appears at the bottom of Zalo chat
         for (const item of [...toNotify].reverse()) {
-          const priorityMatches = findMatchedKeywords(item, priorityKeywords);
+          const pingMatches = findMatchedKeywords(item, pingKeywords);
+          const msg = formatRssItemMessage(item, feed, { pingMatches, timezone });
           queue.push({
             type: "rss_new",
             id: item.id,
-            text: formatRssItemMessage(item, feed, { priorityMatches, timezone }),
+            text: msg.text,
+            textStyles: msg.textStyles,
             onDelivered: () => {
               state.rss.seenIds.push(item.id);
             },
           });
         }
       } catch (err) {
-        console.error(`[RSS] Lỗi khi đọc "${feed.name}": ${err.message}`);
+        console.error(`[RSS] Lỗi khi đọc "${feed.name || feed.id}": ${err.message}`);
       }
     }
   }

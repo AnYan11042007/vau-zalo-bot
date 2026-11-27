@@ -34,11 +34,25 @@ function shorten(text, maxLen = 220) {
   return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
-export function formatNrlEventMessage(event, { mode = "new", timezone = "Asia/Ho_Chi_Minh" } = {}) {
+function buildHeaderStyle(headerLine, highlightRed = false) {
+  return [
+    {
+      start: 0,
+      len: headerLine.length,
+      st: highlightRed ? ["b", "c_db342e"] : ["b"],
+    },
+  ];
+}
+
+export function formatNrlEventMessage(
+  event,
+  { mode = "new", timezone = "Asia/Ho_Chi_Minh", pingAll = true } = {}
+) {
+  const prefix = pingAll ? "@All " : "";
   const header =
     mode === "remind_open"
-      ? "⏰ [VAU NRL] SẮP MỞ ĐĂNG KÝ SỰ KIỆN!"
-      : "🆕 [VAU NRL] SỰ KIỆN NGÀY RÈN LUYỆN MỚI";
+      ? `${prefix}⏰ [VAU NRL] SẮP MỞ ĐĂNG KÝ SỰ KIỆN!`
+      : `${prefix}🆕 [VAU NRL] SỰ KIỆN NGÀY RÈN LUYỆN MỚI`;
 
   const points =
     event.pointsPerAttendance !== undefined && event.pointsPerAttendance !== null
@@ -75,20 +89,33 @@ export function formatNrlEventMessage(event, { mode = "new", timezone = "Asia/Ho
   }
 
   lines.push("", `🔗 Đăng ký ngay: ${event.url}`);
-  return lines.join("\n");
+
+  return {
+    text: lines.join("\n"),
+    textStyles: buildHeaderStyle(header, pingAll),
+  };
 }
 
 export function formatRssItemMessage(
   item,
   feed,
-  { priorityMatches = [], timezone = "Asia/Ho_Chi_Minh" } = {}
+  { pingMatches = [], timezone = "Asia/Ho_Chi_Minh" } = {}
 ) {
-  const isPriority = priorityMatches.length > 0;
-  const header = isPriority
-    ? `🔥 [THÔNG BÁO NRL/ĐRL] ${feed.name}`
-    : `📢 [THÔNG BÁO MỚI] ${feed.name}`;
+  const shouldPing = pingMatches.length > 0;
+  const feedLabel = feed.name || "Fanpage";
+  const header = shouldPing
+    ? `@All 🚨 [NRL / ĐRL] ${feedLabel}`
+    : `📢 [THÔNG BÁO MỚI] ${feedLabel}`;
 
-  const lines = [header, "", `📌 ${item.title}`];
+  const cleanTitle = String(item.title || "").replace(/\s+/g, " ").trim();
+  const preview = shorten(item.summary, 320);
+  const titleStem = cleanTitle.replace(/\.{3}|…$/g, "").trim().slice(0, 40);
+  const isDuplicatePreview =
+    Boolean(preview) &&
+    Boolean(titleStem) &&
+    preview.toLowerCase().startsWith(titleStem.toLowerCase());
+
+  const lines = [header, "", `📌 ${isDuplicatePreview ? preview : cleanTitle}`];
 
   if (item.publishedAt) {
     const parsed = new Date(item.publishedAt);
@@ -98,12 +125,11 @@ export function formatRssItemMessage(
     lines.push(`🕒 Thời gian: ${formatted}`);
   }
 
-  if (isPriority) {
-    lines.push(`🏷️ Từ khóa khớp: ${priorityMatches.slice(0, 4).join(", ")}`);
+  if (shouldPing) {
+    lines.push(`🏷️ Từ khóa: ${pingMatches.slice(0, 5).join(", ")}`);
   }
 
-  const preview = shorten(item.summary, 280);
-  if (preview && preview !== item.title) {
+  if (preview && !isDuplicatePreview && preview !== cleanTitle) {
     lines.push("", preview);
   }
 
@@ -112,5 +138,8 @@ export function formatRssItemMessage(
     lines.push("", `🔗 Xem chi tiết: ${link}`);
   }
 
-  return lines.join("\n");
+  return {
+    text: lines.join("\n"),
+    textStyles: buildHeaderStyle(header, shouldPing),
+  };
 }

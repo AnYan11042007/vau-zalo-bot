@@ -1,9 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseEventsFromNextHtml, shouldRemindBeforeOpen } from "../src/nrl.mjs";
-import { parseFeedXml, findMatchedKeywords, stripHtml } from "../src/rss.mjs";
+import {
+  parseFeedXml,
+  parseMultiLineFeeds,
+  findMatchedKeywords,
+  stripHtml,
+} from "../src/rss.mjs";
 import { formatNrlEventMessage, formatRssItemMessage } from "../src/formatter.mjs";
 import { extractChatsFromUpdates, parseChatIds, truncateMessage } from "../src/zalo.mjs";
+
+const PING_KEYWORDS = ["NRL", "ĐRL", "DRL", "ngày rèn luyện", "điểm rèn luyện"];
 
 test("parseFeedXml parses RSS 2.0 with CDATA and Vietnamese entities", () => {
   const rss = `<?xml version="1.0" encoding="UTF-8"?>
@@ -23,8 +30,43 @@ test("parseFeedXml parses RSS 2.0 with CDATA and Vietnamese entities", () => {
   assert.equal(items[0].link, "https://www.facebook.com/DoanTNHoiSV.VAU/posts/12345");
   assert.match(items[0].summary, /minh chứng ngày rèn luyện/);
 
-  const matched = findMatchedKeywords(items[0], ["rèn luyện", "drl", "học bổng"]);
-  assert.deepEqual(matched, ["rèn luyện", "drl"]);
+  const matched = findMatchedKeywords(items[0], PING_KEYWORDS);
+  assert.deepEqual(matched, ["ĐRL", "DRL", "ngày rèn luyện", "điểm rèn luyện"]);
+});
+
+test("findMatchedKeywords only triggers on NRL/ĐRL/DRL/ngày rèn luyện/điểm rèn luyện", () => {
+  const postWithNrl = { title: "Mở đăng ký cộng 0.5 NRL học kỳ 1", summary: "" };
+  const postWithDrl = { title: "Lịch chấm điểm rèn luyện", summary: "" };
+  const postNormal = {
+    title: "Tưởng nhớ ngày mất cụ Phó bảng Nguyễn Sinh Sắc",
+    summary: "Một bức ảnh kỷ niệm đẹp",
+  };
+  const postFalsePositive = {
+    title: "Link kiểm tra https://example.com/abcxyzdrl123",
+    summary: "Không liên quan",
+  };
+
+  assert.deepEqual(findMatchedKeywords(postWithNrl, PING_KEYWORDS), ["NRL"]);
+  assert.deepEqual(findMatchedKeywords(postWithDrl, PING_KEYWORDS), ["điểm rèn luyện"]);
+  assert.deepEqual(findMatchedKeywords(postNormal, PING_KEYWORDS), []);
+  assert.deepEqual(findMatchedKeywords(postFalsePositive, PING_KEYWORDS), []);
+});
+
+test("parseMultiLineFeeds supports multiple channels with names or bare URLs", () => {
+  const raw = `
+    # Danh sách kênh Facebook
+    CLB SV 5 Tốt | https://rss.app/feeds/aaa.xml
+    https://rss.app/feeds/bbb.xml | Đoàn Thanh niên
+    https://rss.app/feeds/ccc.xml
+  `;
+  const feeds = parseMultiLineFeeds(raw);
+  assert.equal(feeds.length, 3);
+  assert.equal(feeds[0].name, "CLB SV 5 Tốt");
+  assert.equal(feeds[0].rssUrl, "https://rss.app/feeds/aaa.xml");
+  assert.equal(feeds[1].name, "Đoàn Thanh niên");
+  assert.equal(feeds[1].rssUrl, "https://rss.app/feeds/bbb.xml");
+  assert.equal(feeds[2].name, "");
+  assert.equal(feeds[2].rssUrl, "https://rss.app/feeds/ccc.xml");
 });
 
 test("parseFeedXml parses Atom feed", () => {
@@ -48,7 +90,7 @@ test("parseFeedXml parses Atom feed", () => {
 test("shouldRemindBeforeOpen triggers only inside window and not when full", () => {
   const ev = {
     id: "ev1",
-    registrationOpenAt: "2026-11-28T01:00:00.000Z", // 08:00 VN
+    registrationOpenAt: "2026-11-28T01:00:00.000Z",
     registrationCloseAt: "2026-12-01T01:00:00.000Z",
     isFull: false,
   };
@@ -76,8 +118,8 @@ test("parseEventsFromNextHtml extracts RSC embedded events", () => {
   assert.equal(events[0].url, "https://nrl.vau.edu.vn/events/abc123");
 });
 
-test("formatters and Zalo helpers produce clean output", () => {
-  const msg = formatNrlEventMessage(
+test("formatters add @All + red textStyles ONLY when matched", () => {
+  const nrlMsg = formatNrlEventMessage(
     {
       id: "ev-1",
       title: "TỌA ĐÀM ANA",
@@ -91,25 +133,31 @@ test("formatters and Zalo helpers produce clean output", () => {
       url: "https://nrl.vau.edu.vn/events/ev-1",
       academicTerm: { yearRange: "2026-2027", semester: "SEMESTER_1" },
     },
-    { mode: "new" }
+    { mode: "new", pingAll: true }
   );
-  assert.match(msg, /TỌA ĐÀM ANA/);
-  assert.match(msg, /\+0\.5 ngày rèn luyện/);
-  assert.match(msg, /12\/500/);
-  assert.match(msg, /https:\/\/nrl\.vau\.edu\.vn\/events\/ev-1/);
+  assert.match(nrlMsg.text, /^@All /);
+  assert.deepEqual(nrlMsg.textStyles[0].st, ["b", "c_db342e"]);
 
-  const rssMsg = formatRssItemMessage(
+  const rssPing = formatRssItemMessage(
     { title: "Thông báo ĐRL", summary: "Chi tiết", link: "https://fb.com/1" },
     { name: "Đoàn - Hội VAU", sourceUrl: "https://fb.com" },
-    { priorityMatches: ["đrl"] }
+    { pingMatches: ["ĐRL"] }
   );
-  assert.match(rssMsg, /THÔNG BÁO NRL\/ĐRL/);
+  assert.match(rssPing.text, /^@All 🚨 \[NRL \/ ĐRL\] Đoàn - Hội VAU/);
+  assert.deepEqual(rssPing.textStyles[0].st, ["b", "c_db342e"]);
+
+  const rssNoPing = formatRssItemMessage(
+    { title: "Tin tức chung", summary: "Chi tiết", link: "https://fb.com/2" },
+    { name: "CLB Lý luận trẻ", sourceUrl: "https://fb.com" },
+    { pingMatches: [] }
+  );
+  assert.doesNotMatch(rssNoPing.text, /@All/);
+  assert.deepEqual(rssNoPing.textStyles[0].st, ["b"]);
 
   assert.deepEqual(parseChatIds("id1, id2; id3\nid4"), ["id1", "id2", "id3", "id4"]);
   assert.equal(truncateMessage("a".repeat(2500), 100).length <= 100, true);
   assert.equal(stripHtml("<p>Hello&nbsp;<b>VAU</b></p>"), "Hello VAU");
 
-  // Single-object Zalo getUpdates response
   const chatsSingle = extractChatsFromUpdates({
     ok: true,
     result: {

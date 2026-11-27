@@ -10,34 +10,19 @@
     ],
     "pageSize": 20,
     "remindBeforeOpenMinutes": 30,
-    "notifyExistingOnFirstRun": true
+    "notifyExistingOnFirstRun": true,
+    "pingAll": true
   },
   "rss": {
     "enabled": true,
-    "initialItemsToSendOnFirstRun": 2,
-    "priorityKeywords": [
-      "rèn luyện",
+    "initialItemsToSendOnFirstRun": 1,
+    "pingKeywords": [
+      "NRL",
+      "ĐRL",
+      "DRL",
       "ngày rèn luyện",
-      "điểm rèn luyện",
-      "nrl",
-      "đrl",
-      "drl",
-      "đăng ký",
-      "tình nguyện",
-      "hội thảo",
-      "tọa đàm",
-      "học bổng",
-      "minh chứng"
+      "điểm rèn luyện"
     ],
-    "feeds": [
-      {
-        "id": "doan-hoi-vau-fb",
-        "name": "Đoàn Thanh niên - Hội Sinh viên VAU",
-        "sourceUrl": "https://www.facebook.com/DoanTNHoiSV.VAU",
-        "rssUrlEnv": "FB_RSS_URL",
-        "rssUrl": "",
-        "keywords": []
-      }
-    ]
+    "feeds": []
   }
 }

@@ -78,6 +78,11 @@ function buildStableId(feedId, guid, link, title) {
   return `${feedId}:${hash}`;
 }
 
+export function buildFeedIdFromUrl(url) {
+  const hash = crypto.createHash("sha256").update(String(url).trim()).digest("hex").slice(0, 10);
+  return `rss-${hash}`;
+}
+
 /**
  * Parse RSS 2.0 (<item>) or Atom (<entry>) XML into normalized feed items.
  */
@@ -137,6 +142,12 @@ export function parseFeedXml(xml, feedId = "rss") {
   return items;
 }
 
+export function extractFeedTitle(xml = "") {
+  const beforeItems = xml.split(/<(?:item|entry)[\s>]/i)[0] || xml;
+  const title = stripHtml(extractTag(beforeItems, "title"));
+  return title || "";
+}
+
 export function normalizeVietnamese(text = "") {
   return String(text)
     .toLowerCase()
@@ -145,44 +156,139 @@ export function normalizeVietnamese(text = "") {
     .replace(/đ/g, "d");
 }
 
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
- * Returns matched keywords (case-insensitive, supports both exact and accent-folded matching).
+ * Returns matched keywords.
+ * - Short single-word tokens (e.g. NRL, ĐRL, DRL) require Unicode word boundaries
+ *   so they don't match accidentally inside unrelated words or URLs.
+ * - Multi-word phrases (e.g. "ngày rèn luyện", "điểm rèn luyện") match both exact
+ *   and accent-folded Vietnamese.
  */
 export function findMatchedKeywords(item, keywords = []) {
   if (!Array.isArray(keywords) || keywords.length === 0) return [];
-  const haystackRaw = `${item.title || ""}\n${item.summary || ""}`.toLowerCase();
+  const haystackRaw = `${item.title || ""}\n${item.summary || ""}`;
   const haystackFolded = normalizeVietnamese(haystackRaw);
 
   const matched = [];
   for (const kw of keywords) {
     const clean = String(kw || "").trim();
     if (!clean) continue;
-    const lower = clean.toLowerCase();
-    const folded = normalizeVietnamese(clean);
-    if (haystackRaw.includes(lower) || (folded.length >= 3 && haystackFolded.includes(folded))) {
-      matched.push(clean);
+    const isShortSingleToken = !/\s/.test(clean) && clean.length <= 4;
+
+    if (isShortSingleToken) {
+      const rawRe = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(clean)}(?![\\p{L}\\p{N}])`, "iu");
+      const folded = normalizeVietnamese(clean);
+      const foldedRe = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(folded)}(?![\\p{L}\\p{N}])`, "iu");
+      if (rawRe.test(haystackRaw) || foldedRe.test(haystackFolded)) {
+        matched.push(clean);
+      }
+    } else {
+      const lower = clean.toLowerCase();
+      const folded = normalizeVietnamese(clean);
+      if (haystackRaw.toLowerCase().includes(lower) || haystackFolded.includes(folded)) {
+        matched.push(clean);
+      }
     }
   }
   return matched;
 }
 
-export function resolveConfiguredFeeds(rssConfig = {}, env = process.env) {
-  const feeds = [];
-  const baseFeeds = Array.isArray(rssConfig.feeds) ? rssConfig.feeds : [];
+/**
+ * Parse multi-line FB_RSS_URL secret.
+ * Supported line formats:
+ *   Tên kênh | https://rss.app/feeds/xxxx.xml
+ *   https://rss.app/feeds/xxxx.xml | Tên kênh
+ *   https://rss.app/feeds/xxxx.xml
+ * Lines starting with # are ignored.
+ */
+export function parseMultiLineFeeds(raw = "") {
+  const results = [];
+  const lines = String(raw || "")
+    .split(/\r?\n|;/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
 
-  for (const feed of baseFeeds) {
-    const envUrl = feed.rssUrlEnv ? (env[feed.rssUrlEnv] || "").trim() : "";
-    const url = envUrl || (feed.rssUrl || "").trim();
-    if (!url) continue;
-    feeds.push({
-      id: feed.id || "rss-feed",
-      name: feed.name || feed.id || "RSS Feed",
-      sourceUrl: feed.sourceUrl || url,
-      rssUrl: url,
-      keywords: Array.isArray(feed.keywords) ? feed.keywords : [],
+  for (const line of lines) {
+    let name = "";
+    let rssUrl = "";
+
+    if (line.includes("|")) {
+      const [left, right] = line.split("|").map((s) => s.trim());
+      if (/^https?:\/\//i.test(left)) {
+        rssUrl = left;
+        name = right || "";
+      } else if (/^https?:\/\//i.test(right)) {
+        name = left || "";
+        rssUrl = right;
+      }
+    } else if (/^https?:\/\//i.test(line)) {
+      rssUrl = line;
+    } else {
+      const urlMatch = line.match(/(https?:\/\/\S+)/i);
+      if (urlMatch) {
+        rssUrl = urlMatch[1].trim();
+        name = line.replace(urlMatch[0], "").replace(/^[-:|,\s]+|[-:|,\s]+$/g, "").trim();
+      }
+    }
+
+    if (!rssUrl) continue;
+    results.push({
+      id: buildFeedIdFromUrl(rssUrl),
+      name: name || "",
+      sourceUrl: rssUrl,
+      rssUrl,
+      keywords: [],
     });
   }
 
+  return results;
+}
+
+export function resolveConfiguredFeeds(rssConfig = {}, env = process.env) {
+  const feeds = [];
+  const seenUrls = new Set();
+
+  const pushUnique = (feed) => {
+    const cleanUrl = String(feed?.rssUrl || "").trim();
+    if (!cleanUrl || seenUrls.has(cleanUrl)) return;
+    seenUrls.add(cleanUrl);
+    feeds.push({
+      id: feed.id || buildFeedIdFromUrl(cleanUrl),
+      name: feed.name || "",
+      sourceUrl: feed.sourceUrl || cleanUrl,
+      rssUrl: cleanUrl,
+      keywords: Array.isArray(feed.keywords) ? feed.keywords : [],
+    });
+  };
+
+  // 1. Multi-line FB_RSS_URL (easiest to manage in GitHub Secrets)
+  for (const feed of parseMultiLineFeeds(env.FB_RSS_URL || "")) {
+    pushUnique(feed);
+  }
+
+  // 2. Feeds declared in config.json
+  const baseFeeds = Array.isArray(rssConfig.feeds) ? rssConfig.feeds : [];
+  for (const feed of baseFeeds) {
+    const envUrl = feed.rssUrlEnv ? (env[feed.rssUrlEnv] || "").trim() : "";
+    if (envUrl) {
+      for (const parsed of parseMultiLineFeeds(envUrl)) {
+        pushUnique({
+          ...parsed,
+          name: parsed.name || feed.name || "",
+          keywords: Array.isArray(feed.keywords) ? feed.keywords : [],
+        });
+      }
+      continue;
+    }
+    const url = (feed.rssUrl || "").trim();
+    if (!url) continue;
+    pushUnique(feed);
+  }
+
+  // 3. Optional EXTRA_RSS_FEEDS_JSON
   const extraRaw = (env.EXTRA_RSS_FEEDS_JSON || "").trim();
   if (extraRaw) {
     try {
@@ -190,13 +296,7 @@ export function resolveConfiguredFeeds(rssConfig = {}, env = process.env) {
       if (Array.isArray(extra)) {
         for (const feed of extra) {
           if (!feed?.rssUrl) continue;
-          feeds.push({
-            id: feed.id || `extra-${feeds.length + 1}`,
-            name: feed.name || feed.id || "Kênh theo dõi",
-            sourceUrl: feed.sourceUrl || feed.rssUrl,
-            rssUrl: String(feed.rssUrl).trim(),
-            keywords: Array.isArray(feed.keywords) ? feed.keywords : [],
-          });
+          pushUnique(feed);
         }
       }
     } catch (err) {
@@ -217,9 +317,12 @@ export async function fetchRssFeed(feed, fetchImpl = fetch) {
   });
 
   if (!res.ok) {
-    throw new Error(`RSS feed "${feed.name}" returned HTTP ${res.status}`);
+    throw new Error(`RSS feed "${feed.name || feed.id}" returned HTTP ${res.status}`);
   }
 
   const xml = await res.text();
+  if (!feed.name) {
+    feed.name = extractFeedTitle(xml) || "Kênh RSS";
+  }
   return parseFeedXml(xml, feed.id);
 }
