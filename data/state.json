@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "initializedAt": "2026-11-27T23:35:11.435Z",
+  "lastRunAt": "2026-11-27T23:35:11.435Z",
+  "nrl": {
+    "seeded": true,
+    "seenIds": [
+      "cmwz74tij00062mqfifnqymwi",
+      "cmwm6pbez01i32ypa7z09dl24"
+    ],
+    "remindedOpenIds": []
+  },
+  "rss": {
+    "seededFeedIds": [],
+    "seenIds": []
+  }
+}

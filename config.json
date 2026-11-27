@@ -1,0 +1,43 @@
+{
+  "timezone": "Asia/Ho_Chi_Minh",
+  "maxNotificationsPerRun": 10,
+  "nrl": {
+    "enabled": true,
+    "baseUrl": "https://nrl.vau.edu.vn",
+    "statuses": [
+      "open",
+      "ongoing_or_upcoming"
+    ],
+    "pageSize": 20,
+    "remindBeforeOpenMinutes": 30,
+    "notifyExistingOnFirstRun": true
+  },
+  "rss": {
+    "enabled": true,
+    "initialItemsToSendOnFirstRun": 2,
+    "priorityKeywords": [
+      "rèn luyện",
+      "ngày rèn luyện",
+      "điểm rèn luyện",
+      "nrl",
+      "đrl",
+      "drl",
+      "đăng ký",
+      "tình nguyện",
+      "hội thảo",
+      "tọa đàm",
+      "học bổng",
+      "minh chứng"
+    ],
+    "feeds": [
+      {
+        "id": "doan-hoi-vau-fb",
+        "name": "Đoàn Thanh niên - Hội Sinh viên VAU",
+        "sourceUrl": "https://www.facebook.com/DoanTNHoiSV.VAU",
+        "rssUrlEnv": "FB_RSS_URL",
+        "rssUrl": "",
+        "keywords": []
+      }
+    ]
+  }
+}

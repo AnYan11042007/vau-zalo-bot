@@ -1,0 +1,16 @@
+{
+  "name": "vau-zalo-bot",
+  "version": "1.0.0",
+  "description": "Bot Zalo tự động gửi thông báo Ngày Rèn Luyện (nrl.vau.edu.vn) và RSS/Fanpage Đoàn - Hội VAU chạy trên GitHub Actions",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "dry-run": "node src/index.mjs --dry-run",
+    "get-chat-id": "node src/get-chat-id.mjs",
+    "test-zalo": "node src/test-zalo.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

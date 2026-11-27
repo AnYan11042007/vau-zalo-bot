@@ -1,0 +1,72 @@
+name: VAU Zalo Notify Bot
+
+on:
+  schedule:
+    # Chạy tự động mỗi 15 phút (lưu ý: GitHub Actions cron dùng giờ UTC và có thể trễ vài phút)
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Chế độ chạy thủ công"
+        required: true
+        default: "normal"
+        type: choice
+        options:
+          - normal
+          - dry-run
+          - test-zalo
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vau-zalo-notify-bot
+  cancel-in-progress: false
+
+jobs:
+  check-and-notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Send test Zalo message (manual test mode)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'test-zalo' }}
+        env:
+          ZALO_BOT_TOKEN: ${{ secrets.ZALO_BOT_TOKEN }}
+          ZALO_CHAT_IDS: ${{ secrets.ZALO_CHAT_IDS }}
+          ZALO_API_BASE: ${{ secrets.ZALO_API_BASE }}
+        run: node src/test-zalo.mjs
+
+      - name: Run notification bot
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'test-zalo' }}
+        env:
+          ZALO_BOT_TOKEN: ${{ secrets.ZALO_BOT_TOKEN }}
+          ZALO_CHAT_IDS: ${{ secrets.ZALO_CHAT_IDS }}
+          ZALO_API_BASE: ${{ secrets.ZALO_API_BASE }}
+          FB_RSS_URL: ${{ secrets.FB_RSS_URL }}
+          EXTRA_RSS_FEEDS_JSON: ${{ secrets.EXTRA_RSS_FEEDS_JSON }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run' }}
+        run: node src/index.mjs
+
+      - name: Commit updated state if changed
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'normal' }}
+        run: |
+          if ! git diff --quiet -- data/state.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/state.json
+            git commit -m "chore(bot): update notified state [skip ci]"
+            git push
+          else
+            echo "No state changes to commit."
+          fi
