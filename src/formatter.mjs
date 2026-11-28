@@ -99,7 +99,7 @@ export function formatNrlEventMessage(
 export function formatRssItemMessage(
   item,
   feed,
-  { pingMatches = [], timezone = "Asia/Ho_Chi_Minh" } = {}
+  { pingMatches = [], keywordLines = [], timezone = "Asia/Ho_Chi_Minh" } = {}
 ) {
   const shouldPing = pingMatches.length > 0;
   const feedLabel = feed.name || "Fanpage";
@@ -108,7 +108,7 @@ export function formatRssItemMessage(
     : `📢 [THÔNG BÁO MỚI] ${feedLabel}`;
 
   const cleanTitle = String(item.title || "").replace(/\s+/g, " ").trim();
-  const preview = shorten(item.summary, 320);
+  const preview = shorten(item.summary, 300);
   const titleStem = cleanTitle.replace(/\.{3}|…$/g, "").trim().slice(0, 40);
   const isDuplicatePreview =
     Boolean(preview) &&
@@ -125,8 +125,16 @@ export function formatRssItemMessage(
     lines.push(`🕒 Thời gian: ${formatted}`);
   }
 
+  const sectionLabel = "🎯 Thông tin NRL / ĐRL trong bài:";
   if (shouldPing) {
-    lines.push(`🏷️ Từ khóa: ${pingMatches.slice(0, 5).join(", ")}`);
+    if (keywordLines.length > 0) {
+      lines.push("", sectionLabel);
+      for (const kl of keywordLines) {
+        lines.push(`• ${kl}`);
+      }
+    } else {
+      lines.push(`🏷️ Từ khóa khớp: ${pingMatches.slice(0, 5).join(", ")}`);
+    }
   }
 
   if (preview && !isDuplicatePreview && preview !== cleanTitle) {
@@ -138,8 +146,18 @@ export function formatRssItemMessage(
     lines.push("", `🔗 Xem chi tiết: ${link}`);
   }
 
-  return {
-    text: lines.join("\n"),
-    textStyles: buildHeaderStyle(header, shouldPing),
-  };
+  const text = lines.join("\n");
+  const textStyles = buildHeaderStyle(header, shouldPing);
+  if (shouldPing && keywordLines.length > 0) {
+    const secIdx = text.indexOf(sectionLabel);
+    if (secIdx !== -1) {
+      textStyles.push({
+        start: secIdx,
+        len: sectionLabel.length,
+        st: ["b", "c_f27806"],
+      });
+    }
+  }
+
+  return { text, textStyles };
 }

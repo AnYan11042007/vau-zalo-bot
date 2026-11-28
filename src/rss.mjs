@@ -42,10 +42,35 @@ export function stripHtml(input = "") {
     .replace(/<\/(p|div|li|h[1-6])>/gi, "\n");
   const stripped = withBreaks.replace(/<[^>]+>/g, " ");
   return decodeHtmlEntities(stripped)
+    .replace(/\(Feed generated with FetchRSS\s*\)/gi, "")
+    .replace(/Generated with FetchRSS/gi, "")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
+}
+
+function isGenericSocialTitle(title = "") {
+  const t = String(title).trim();
+  if (!t) return true;
+  return (
+    /^(?:Photos?|Videos?|Reels?|Posts?|Stories)\s+from\s+.+'s\s+post$/i.test(t) ||
+    /^Timeline Photos$/i.test(t) ||
+    /^Mobile Uploads$/i.test(t)
+  );
+}
+
+function pickCleanTitle(rawTitle, description) {
+  const cleanTitle = stripHtml(rawTitle);
+  if (!isGenericSocialTitle(cleanTitle)) return cleanTitle;
+  const firstLine = String(description || "")
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (firstLine) {
+    return firstLine.length > 140 ? `${firstLine.slice(0, 139).trimEnd()}…` : firstLine;
+  }
+  return cleanTitle || "Thông báo mới";
 }
 
 function unwrapCdata(raw = "") {
@@ -93,12 +118,12 @@ export function parseFeedXml(xml, feedId = "rss") {
   const rssItems = [...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)];
   for (const m of rssItems) {
     const block = m[1];
-    const title = stripHtml(extractTag(block, "title"));
-    const link = decodeHtmlEntities(extractTag(block, "link").trim());
-    const guid = stripHtml(extractTag(block, "guid"));
     const description = stripHtml(
       extractTag(block, "content:encoded") || extractTag(block, "description")
     );
+    const title = pickCleanTitle(extractTag(block, "title"), description);
+    const link = decodeHtmlEntities(extractTag(block, "link").trim());
+    const guid = stripHtml(extractTag(block, "guid"));
     const pubDate = stripHtml(
       extractTag(block, "pubDate") || extractTag(block, "dc:date")
     );
@@ -106,7 +131,7 @@ export function parseFeedXml(xml, feedId = "rss") {
     if (!title && !description && !link) continue;
     items.push({
       id: buildStableId(feedId, guid, link, title),
-      title: title || description.slice(0, 100) || "Thông báo mới",
+      title,
       link,
       summary: description,
       publishedAt: pubDate || null,
@@ -119,12 +144,12 @@ export function parseFeedXml(xml, feedId = "rss") {
   const atomEntries = [...xml.matchAll(/<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/gi)];
   for (const m of atomEntries) {
     const block = m[1];
-    const title = stripHtml(extractTag(block, "title"));
-    const link = extractAtomLink(block);
-    const guid = stripHtml(extractTag(block, "id"));
     const summary = stripHtml(
       extractTag(block, "content") || extractTag(block, "summary")
     );
+    const title = pickCleanTitle(extractTag(block, "title"), summary);
+    const link = extractAtomLink(block);
+    const guid = stripHtml(extractTag(block, "id"));
     const publishedAt = stripHtml(
       extractTag(block, "published") || extractTag(block, "updated")
     );
@@ -132,7 +157,7 @@ export function parseFeedXml(xml, feedId = "rss") {
     if (!title && !summary && !link) continue;
     items.push({
       id: buildStableId(feedId, guid, link, title),
-      title: title || summary.slice(0, 100) || "Thông báo mới",
+      title,
       link,
       summary,
       publishedAt: publishedAt || null,
@@ -160,6 +185,23 @@ function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function lineMatchesKeyword(line, kw) {
+  const clean = String(kw || "").trim();
+  if (!clean) return false;
+  const isShortSingleToken = !/\s/.test(clean) && clean.length <= 4;
+  const foldedLine = normalizeVietnamese(line);
+
+  if (isShortSingleToken) {
+    const rawRe = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(clean)}(?![\\p{L}\\p{N}])`, "iu");
+    const folded = normalizeVietnamese(clean);
+    const foldedRe = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(folded)}(?![\\p{L}\\p{N}])`, "iu");
+    return rawRe.test(line) || foldedRe.test(foldedLine);
+  }
+  const lower = clean.toLowerCase();
+  const folded = normalizeVietnamese(clean);
+  return line.toLowerCase().includes(lower) || foldedLine.includes(folded);
+}
+
 /**
  * Returns matched keywords.
  * - Short single-word tokens (e.g. NRL, ĐRL, DRL) require Unicode word boundaries
@@ -170,30 +212,50 @@ function escapeRegExp(str) {
 export function findMatchedKeywords(item, keywords = []) {
   if (!Array.isArray(keywords) || keywords.length === 0) return [];
   const haystackRaw = `${item.title || ""}\n${item.summary || ""}`;
-  const haystackFolded = normalizeVietnamese(haystackRaw);
 
   const matched = [];
   for (const kw of keywords) {
     const clean = String(kw || "").trim();
     if (!clean) continue;
-    const isShortSingleToken = !/\s/.test(clean) && clean.length <= 4;
-
-    if (isShortSingleToken) {
-      const rawRe = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(clean)}(?![\\p{L}\\p{N}])`, "iu");
-      const folded = normalizeVietnamese(clean);
-      const foldedRe = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(folded)}(?![\\p{L}\\p{N}])`, "iu");
-      if (rawRe.test(haystackRaw) || foldedRe.test(haystackFolded)) {
-        matched.push(clean);
-      }
-    } else {
-      const lower = clean.toLowerCase();
-      const folded = normalizeVietnamese(clean);
-      if (haystackRaw.toLowerCase().includes(lower) || haystackFolded.includes(folded)) {
-        matched.push(clean);
-      }
+    if (lineMatchesKeyword(haystackRaw, clean)) {
+      matched.push(clean);
     }
   }
   return matched;
+}
+
+/**
+ * Extract full lines from a post that contain any of the ping keywords
+ * so students immediately see point details (e.g. "+0.5 NRL", "+2 điểm rèn luyện").
+ */
+export function extractKeywordLines(
+  item,
+  keywords = [],
+  { maxLines = 6, maxChars = 750 } = {}
+) {
+  if (!Array.isArray(keywords) || keywords.length === 0) return [];
+  const rawLines = `${item.title || ""}\n${item.summary || ""}`
+    .split(/\n+/)
+    .map((l) => l.replace(/^[\s•\-–—*]+/, "").trim())
+    .filter(Boolean);
+
+  const unique = [];
+  const seen = new Set();
+  let totalChars = 0;
+
+  for (const line of rawLines) {
+    if (!keywords.some((kw) => lineMatchesKeyword(line, kw))) continue;
+    const key = normalizeVietnamese(line);
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const clipped = line.length > 260 ? `${line.slice(0, 259).trimEnd()}…` : line;
+    if (unique.length >= maxLines || totalChars + clipped.length > maxChars) break;
+    unique.push(clipped);
+    totalChars += clipped.length;
+  }
+
+  return unique;
 }
 
 /**

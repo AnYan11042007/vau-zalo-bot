@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseEventsFromNextHtml, shouldRemindBeforeOpen } from "../src/nrl.mjs";
 import {
+  extractKeywordLines,
   parseFeedXml,
   parseMultiLineFeeds,
   findMatchedKeywords,
@@ -116,6 +117,38 @@ test("parseEventsFromNextHtml extracts RSC embedded events", () => {
   const events = parseEventsFromNextHtml(html, "https://nrl.vau.edu.vn");
   assert.equal(events.length, 1);
   assert.equal(events[0].url, "https://nrl.vau.edu.vn/events/abc123");
+});
+
+test("FetchRSS watermark removal, generic title cleanup, and extractKeywordLines", () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  <rss version="2.0"><channel>
+    <item>
+      <title>Photos from CLB Sinh viên 5 tốt Học viện Hàng không Việt Nam's post</title>
+      <link>https://www.facebook.com/123/posts/456</link>
+      <description><![CDATA[📣 MỞ LINK ĐĂNG KÝ NGÀY HỘI<br/>- Quyền lợi: Cộng 0.5 NRL và 2 điểm rèn luyện.<br/>- Giải Nhất: 2.5 NRL cho mỗi thành viên.<br/>(Feed generated with FetchRSS )]]></description>
+    </item>
+  </channel></rss>`;
+
+  const items = parseFeedXml(xml, "fetchrss-test");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, "📣 MỞ LINK ĐĂNG KÝ NGÀY HỘI");
+  assert.doesNotMatch(items[0].summary, /FetchRSS/i);
+
+  const lines = extractKeywordLines(items[0], PING_KEYWORDS);
+  assert.deepEqual(lines, [
+    "Quyền lợi: Cộng 0.5 NRL và 2 điểm rèn luyện.",
+    "Giải Nhất: 2.5 NRL cho mỗi thành viên.",
+  ]);
+
+  const msg = formatRssItemMessage(
+    items[0],
+    { name: "CLB SV 5 Tốt", sourceUrl: "https://fb.com" },
+    { pingMatches: ["NRL", "điểm rèn luyện"], keywordLines: lines }
+  );
+  assert.match(msg.text, /^@All 🚨 \[NRL \/ ĐRL\] CLB SV 5 Tốt/);
+  assert.match(msg.text, /🎯 Thông tin NRL \/ ĐRL trong bài:/);
+  assert.match(msg.text, /• Quyền lợi: Cộng 0\.5 NRL và 2 điểm rèn luyện\./);
+  assert.equal(msg.textStyles.length, 2);
 });
 
 test("formatters add @All + red textStyles ONLY when matched", () => {

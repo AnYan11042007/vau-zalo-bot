@@ -3,7 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadDotEnv, isTruthy } from "./env.mjs";
 import { fetchAllNrlEvents, shouldRemindBeforeOpen } from "./nrl.mjs";
-import { fetchRssFeed, findMatchedKeywords, resolveConfiguredFeeds } from "./rss.mjs";
+import {
+  extractKeywordLines,
+  fetchRssFeed,
+  findMatchedKeywords,
+  resolveConfiguredFeeds,
+} from "./rss.mjs";
 import { formatNrlEventMessage, formatRssItemMessage } from "./formatter.mjs";
 import { parseChatIds, sendZaloMessage } from "./zalo.mjs";
 import { loadState, saveState } from "./state.mjs";
@@ -218,7 +223,13 @@ export async function runBot({ dryRun = false, nowMs = Date.now() } = {}) {
         // Send oldest-first among new items so the newest appears at the bottom of Zalo chat
         for (const item of [...toNotify].reverse()) {
           const pingMatches = findMatchedKeywords(item, pingKeywords);
-          const msg = formatRssItemMessage(item, feed, { pingMatches, timezone });
+          const keywordLines =
+            pingMatches.length > 0 ? extractKeywordLines(item, pingKeywords) : [];
+          const msg = formatRssItemMessage(item, feed, {
+            pingMatches,
+            keywordLines,
+            timezone,
+          });
           queue.push({
             type: "rss_new",
             id: item.id,
