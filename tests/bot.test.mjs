@@ -177,17 +177,14 @@ test("RSS expiry countdown and error alert messages work accurately in VN timezo
     expiryDateStr: "2026-12-04",
     daysLeft: 1,
   });
-  assert.match(reminderMsg.text, /CÒN 1 NGÀY NỮA HẾT HẠN/);
-  assert.match(reminderMsg.text, /04\/12\/2026/);
+  assert.equal(reminderMsg.text, "⏰ Link RSS còn 1 ngày hết hạn (04/12/2026)");
   assert.deepEqual(reminderMsg.textStyles[0].st, ["b", "c_db342e"]);
 
   const errMsg = formatRssErrorAlertMessage({
-    feedName: "Đoàn Thanh niên VAU",
-    errorMessage: "HTTP 403",
-    consecutiveErrors: 2,
+    feedName: "CLB Sinh viên 5 Tốt VAU",
   });
-  assert.match(errMsg.text, /Đoàn Thanh niên VAU/);
-  assert.match(errMsg.text, /2 lượt liên tiếp/);
+  assert.equal(errMsg.text, "⚠️ CLB Sinh viên 5 Tốt VAU hết hạn RSS");
+  assert.deepEqual(errMsg.textStyles[0].st, ["b", "c_db342e"]);
 });
 
 test("formatters add @All + red textStyles ONLY when matched", () => {
