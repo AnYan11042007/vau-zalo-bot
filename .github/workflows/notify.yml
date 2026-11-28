@@ -1,9 +1,8 @@
 name: VAU Zalo Notify Bot
 
 on:
-  schedule:
-    # Chạy mỗi 15 phút vào các phút lệch giờ cao điểm để hạn chế GitHub Actions bỏ lượt
-    - cron: "7,22,37,52 * * * *"
+  # Đã tắt lịch tự chạy GitHub Actions vì bot đang chạy chuẩn 5 phút/lần trên Cloudflare Workers.
+  # Giữ nút chạy thủ công workflow_dispatch làm dự phòng.
   workflow_dispatch:
     inputs:
       mode:
