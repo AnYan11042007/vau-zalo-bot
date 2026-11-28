@@ -4,12 +4,18 @@ import { fileURLToPath } from "node:url";
 import { loadDotEnv, isTruthy } from "./env.mjs";
 import { fetchAllNrlEvents, shouldRemindBeforeOpen } from "./nrl.mjs";
 import {
+  evaluateRssExpiryReminder,
   extractKeywordLines,
   fetchRssFeed,
   findMatchedKeywords,
   resolveConfiguredFeeds,
 } from "./rss.mjs";
-import { formatNrlEventMessage, formatRssItemMessage } from "./formatter.mjs";
+import {
+  formatNrlEventMessage,
+  formatRssErrorAlertMessage,
+  formatRssExpiryReminderMessage,
+  formatRssItemMessage,
+} from "./formatter.mjs";
 import { parseChatIds, sendZaloMessage } from "./zalo.mjs";
 import { loadState, saveState } from "./state.mjs";
 
@@ -174,6 +180,8 @@ export async function runBot({ dryRun = false, nowMs = Date.now() } = {}) {
 
     const seenRss = new Set(state.rss.seenIds);
     const seededFeeds = new Set(state.rss.seededFeedIds);
+    const feedErrors = state.rss.feedErrors || (state.rss.feedErrors = {});
+    const expiryRemindedDates = new Set(state.rss.expiryRemindedDates || []);
     const pingKeywords =
       config.rss.pingKeywords ||
       config.rss.priorityKeywords || [
@@ -184,12 +192,44 @@ export async function runBot({ dryRun = false, nowMs = Date.now() } = {}) {
         "điểm rèn luyện",
       ];
     const initialSendLimit = Number(config.rss.initialItemsToSendOnFirstRun ?? 1);
+    const alertAfterErrors = Number(config.rss.alertAfterConsecutiveErrors ?? 2);
+    const errorCooldownMs = Number(config.rss.errorAlertCooldownHours ?? 24) * 60 * 60 * 1000;
+
+    // Scheduled reminder before/on RSS.app trial expiration date
+    const expiryDateStr = (config.rss.expiryReminderDate || "").trim();
+    const remindDaysBefore = Number(config.rss.remindDaysBeforeExpiry ?? 1);
+    if (feeds.length > 0 && expiryDateStr) {
+      const expiryEval = evaluateRssExpiryReminder(expiryDateStr, nowMs, timezone);
+      if (
+        expiryEval &&
+        expiryEval.daysLeft <= remindDaysBefore &&
+        expiryEval.daysLeft >= 0 &&
+        !expiryRemindedDates.has(expiryEval.todayKey)
+      ) {
+        const msg = formatRssExpiryReminderMessage({
+          expiryDateStr,
+          daysLeft: expiryEval.daysLeft,
+        });
+        queue.push({
+          type: "rss_expiry_reminder",
+          id: `expiry:${expiryEval.todayKey}`,
+          text: msg.text,
+          textStyles: msg.textStyles,
+          onDelivered: () => {
+            state.rss.expiryRemindedDates.push(expiryEval.todayKey);
+          },
+        });
+      }
+    }
 
     for (const feed of feeds) {
       sourcesAttempted++;
       try {
         const items = await fetchRssFeed(feed);
         sourcesSucceeded++;
+        if (feedErrors[feed.id]) {
+          delete feedErrors[feed.id];
+        }
         console.log(`[RSS] "${feed.name}": lấy được ${items.length} bài viết`);
 
         const isFirstFeedRun = !seededFeeds.has(feed.id);
@@ -241,12 +281,41 @@ export async function runBot({ dryRun = false, nowMs = Date.now() } = {}) {
           });
         }
       } catch (err) {
-        console.error(`[RSS] Lỗi khi đọc "${feed.name || feed.id}": ${err.message}`);
+        const errMsg = err?.message || String(err);
+        console.error(`[RSS] Lỗi khi đọc "${feed.name || feed.id}": ${errMsg}`);
+
+        const prev = feedErrors[feed.id] || { count: 0, lastError: null, alertedAt: null };
+        const nextCount = Number(prev.count || 0) + 1;
+        const lastAlertMs = prev.alertedAt ? Date.parse(prev.alertedAt) : 0;
+        const cooldownExpired = !lastAlertMs || nowMs - lastAlertMs >= errorCooldownMs;
+
+        feedErrors[feed.id] = {
+          count: nextCount,
+          lastError: errMsg.slice(0, 200),
+          alertedAt: prev.alertedAt || null,
+        };
+
+        if (nextCount >= alertAfterErrors && cooldownExpired) {
+          const alertMsg = formatRssErrorAlertMessage({
+            feedName: feed.name || feed.id,
+            errorMessage: errMsg.slice(0, 200),
+            consecutiveErrors: nextCount,
+          });
+          queue.push({
+            type: "rss_error_alert",
+            id: `err:${feed.id}:${nextCount}`,
+            text: alertMsg.text,
+            textStyles: alertMsg.textStyles,
+            onDelivered: () => {
+              feedErrors[feed.id].alertedAt = new Date(nowMs).toISOString();
+            },
+          });
+        }
       }
     }
   }
 
-  if (sourcesAttempted > 0 && sourcesSucceeded === 0) {
+  if (sourcesAttempted > 0 && sourcesSucceeded === 0 && queue.length === 0) {
     throw new Error("Tất cả nguồn dữ liệu đều lỗi trong lần chạy này.");
   }
 

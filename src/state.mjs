@@ -16,6 +16,8 @@ export function createDefaultState() {
     rss: {
       seededFeedIds: [],
       seenIds: [],
+      feedErrors: {},
+      expiryRemindedDates: [],
     },
   };
 }
@@ -43,6 +45,13 @@ export function loadState(statePath) {
           ? raw.rss.seededFeedIds
           : [],
         seenIds: Array.isArray(raw?.rss?.seenIds) ? raw.rss.seenIds : [],
+        feedErrors:
+          raw?.rss?.feedErrors && typeof raw.rss.feedErrors === "object"
+            ? raw.rss.feedErrors
+            : {},
+        expiryRemindedDates: Array.isArray(raw?.rss?.expiryRemindedDates)
+          ? raw.rss.expiryRemindedDates
+          : [],
       },
     };
   } catch (err) {
@@ -75,6 +84,11 @@ export function saveState(statePath, state) {
     rss: {
       seededFeedIds: trimUnique(state.rss.seededFeedIds, 100),
       seenIds: trimUnique(state.rss.seenIds),
+      feedErrors:
+        state.rss.feedErrors && typeof state.rss.feedErrors === "object"
+          ? state.rss.feedErrors
+          : {},
+      expiryRemindedDates: trimUnique(state.rss.expiryRemindedDates || [], 30),
     },
   };
 

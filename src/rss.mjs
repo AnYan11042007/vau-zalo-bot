@@ -383,8 +383,47 @@ export async function fetchRssFeed(feed, fetchImpl = fetch) {
   }
 
   const xml = await res.text();
+  if (/trial\s+(has\s+)?ended|upgrade\s+your\s+plan|feed\s+has\s+expired/i.test(xml)) {
+    throw new Error(`RSS feed "${feed.name || feed.id}" báo hết hạn dùng thử (trial ended)`);
+  }
   if (!feed.name) {
     feed.name = extractFeedTitle(xml) || "Kênh RSS";
   }
-  return parseFeedXml(xml, feed.id);
+  const items = parseFeedXml(xml, feed.id);
+  if (items.length === 0) {
+    throw new Error(`RSS feed "${feed.name || feed.id}" trả về 0 bài viết (có thể đã hết hạn hoặc bị chặn)`);
+  }
+  return items;
+}
+
+/**
+ * Compute whole-day difference (expiryDate - today) in the configured timezone.
+ * Returns { todayKey: "YYYY-MM-DD", daysLeft: number } or null if invalid.
+ */
+export function evaluateRssExpiryReminder(
+  expiryDateStr,
+  nowMs = Date.now(),
+  timezone = "Asia/Ho_Chi_Minh"
+) {
+  if (!expiryDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(String(expiryDateStr).trim())) {
+    return null;
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(nowMs));
+
+  const y = parts.find((p) => p.type === "year")?.value;
+  const m = parts.find((p) => p.type === "month")?.value;
+  const d = parts.find((p) => p.type === "day")?.value;
+  const todayKey = `${y}-${m}-${d}`;
+
+  const todayUtc = Date.parse(`${todayKey}T00:00:00Z`);
+  const expiryUtc = Date.parse(`${expiryDateStr.trim()}T00:00:00Z`);
+  if (Number.isNaN(todayUtc) || Number.isNaN(expiryUtc)) return null;
+
+  const daysLeft = Math.round((expiryUtc - todayUtc) / (24 * 60 * 60 * 1000));
+  return { todayKey, daysLeft };
 }

@@ -2,13 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseEventsFromNextHtml, shouldRemindBeforeOpen } from "../src/nrl.mjs";
 import {
+  evaluateRssExpiryReminder,
   extractKeywordLines,
   parseFeedXml,
   parseMultiLineFeeds,
   findMatchedKeywords,
   stripHtml,
 } from "../src/rss.mjs";
-import { formatNrlEventMessage, formatRssItemMessage } from "../src/formatter.mjs";
+import {
+  formatNrlEventMessage,
+  formatRssErrorAlertMessage,
+  formatRssExpiryReminderMessage,
+  formatRssItemMessage,
+} from "../src/formatter.mjs";
 import { extractChatsFromUpdates, parseChatIds, truncateMessage } from "../src/zalo.mjs";
 
 const PING_KEYWORDS = ["NRL", "ĐRL", "DRL", "ngày rèn luyện", "điểm rèn luyện"];
@@ -149,6 +155,39 @@ test("FetchRSS watermark removal, generic title cleanup, and extractKeywordLines
   assert.match(msg.text, /🎯 Thông tin NRL \/ ĐRL trong bài:/);
   assert.match(msg.text, /• Quyền lợi: Cộng 0\.5 NRL và 2 điểm rèn luyện\./);
   assert.equal(msg.textStyles.length, 2);
+});
+
+test("RSS expiry countdown and error alert messages work accurately in VN timezone", () => {
+  // 2026-12-03 08:00 VN = 2026-12-03T01:00:00Z -> 1 day before 2026-12-04
+  const oneDayBefore = evaluateRssExpiryReminder(
+    "2026-12-04",
+    Date.parse("2026-12-03T01:00:00Z"),
+    "Asia/Ho_Chi_Minh"
+  );
+  assert.deepEqual(oneDayBefore, { todayKey: "2026-12-03", daysLeft: 1 });
+
+  const onExpiryDay = evaluateRssExpiryReminder(
+    "2026-12-04",
+    Date.parse("2026-12-04T02:00:00Z"),
+    "Asia/Ho_Chi_Minh"
+  );
+  assert.deepEqual(onExpiryDay, { todayKey: "2026-12-04", daysLeft: 0 });
+
+  const reminderMsg = formatRssExpiryReminderMessage({
+    expiryDateStr: "2026-12-04",
+    daysLeft: 1,
+  });
+  assert.match(reminderMsg.text, /CÒN 1 NGÀY NỮA HẾT HẠN/);
+  assert.match(reminderMsg.text, /04\/12\/2026/);
+  assert.deepEqual(reminderMsg.textStyles[0].st, ["b", "c_db342e"]);
+
+  const errMsg = formatRssErrorAlertMessage({
+    feedName: "Đoàn Thanh niên VAU",
+    errorMessage: "HTTP 403",
+    consecutiveErrors: 2,
+  });
+  assert.match(errMsg.text, /Đoàn Thanh niên VAU/);
+  assert.match(errMsg.text, /2 lượt liên tiếp/);
 });
 
 test("formatters add @All + red textStyles ONLY when matched", () => {

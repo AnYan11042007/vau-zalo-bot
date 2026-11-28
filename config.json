@@ -16,6 +16,10 @@
   "rss": {
     "enabled": true,
     "initialItemsToSendOnFirstRun": 1,
+    "expiryReminderDate": "2026-12-04",
+    "remindDaysBeforeExpiry": 1,
+    "alertAfterConsecutiveErrors": 2,
+    "errorAlertCooldownHours": 24,
     "pingKeywords": [
       "NRL",
       "ĐRL",

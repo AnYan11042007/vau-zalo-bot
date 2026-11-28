@@ -2,8 +2,8 @@ name: VAU Zalo Notify Bot
 
 on:
   schedule:
-    # Chạy tự động mỗi 15 phút (lưu ý: GitHub Actions cron dùng giờ UTC và có thể trễ vài phút)
-    - cron: "*/15 * * * *"
+    # Chạy mỗi 15 phút vào các phút lệch giờ cao điểm để hạn chế GitHub Actions bỏ lượt
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       mode:

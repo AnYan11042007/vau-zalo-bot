@@ -161,3 +161,38 @@ export function formatRssItemMessage(
 
   return { text, textStyles };
 }
+
+export function formatRssExpiryReminderMessage({ expiryDateStr, daysLeft }) {
+  const header =
+    daysLeft <= 0
+      ? "⚠️ [NHẮC HẾT HẠN RSS] LINK RSS.APP ĐÃ ĐẾN HẠN HÔM NAY!"
+      : `⏰ [NHẮC HẾT HẠN RSS] LINK RSS.APP CÒN ${daysLeft} NGÀY NỮA HẾT HẠN!`;
+
+  const [y, m, d] = String(expiryDateStr).split("-");
+  const dateVN = y && m && d ? `${d}/${m}/${y}` : expiryDateStr;
+
+  const lines = [
+    header,
+    "",
+    `📅 Ngày hết hạn dùng thử dự kiến: ${dateVN}`,
+    "👉 Bạn hãy tạo 3 link RSS mới (từ RSS.app) rồi cập nhật lại vào Secret FB_RSS_URL trên GitHub (và cập nhật ngày mới trong config.json nếu muốn nhắc tiếp) để không bị gián đoạn thông báo Facebook nhé!",
+  ];
+
+  const text = lines.join("\n");
+  return { text, textStyles: buildHeaderStyle(header, true) };
+}
+
+export function formatRssErrorAlertMessage({ feedName, errorMessage, consecutiveErrors }) {
+  const header = "⚠️ [CẢNH BÁO BOT] LINK RSS ĐANG BỊ LỖI / CÓ THỂ ĐÃ HẾT HẠN!";
+  const lines = [
+    header,
+    "",
+    `📌 Kênh: ${feedName}`,
+    `❗ Lỗi (${consecutiveErrors} lượt liên tiếp): ${errorMessage}`,
+    "",
+    "👉 Nếu gói dùng thử RSS.app đã hết hạn, bạn hãy tạo link RSS mới rồi dán đè vào Secret FB_RSS_URL trên GitHub nhé!",
+  ];
+
+  const text = lines.join("\n");
+  return { text, textStyles: buildHeaderStyle(header, true) };
+}
