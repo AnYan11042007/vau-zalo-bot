@@ -1,7 +1,7 @@
 {
   "version": 1,
   "initializedAt": "2026-11-27T23:35:11.435Z",
-  "lastRunAt": "2026-11-28T04:59:53.609Z",
+  "lastRunAt": "2026-11-28T10:31:37.769Z",
   "nrl": {
     "seeded": true,
     "seenIds": [
@@ -50,7 +50,11 @@
       "rss-e1fcec7409:78aab901d5fe88d0",
       "rss-e1fcec7409:3ba7567b861c5c11",
       "rss-e1fcec7409:f818b25b4e507a81",
-      "rss-e1fcec7409:0cc16bac88fb1697"
-    ]
+      "rss-e1fcec7409:0cc16bac88fb1697",
+      "rss-66cdaf5823:75e950f8923b35a8",
+      "rss-66cdaf5823:eb3696c7ccb5c3ba"
+    ],
+    "feedErrors": {},
+    "expiryRemindedDates": []
   }
 }
